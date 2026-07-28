@@ -87,6 +87,8 @@ ENV ZKREDIT_HOST_BIN=/usr/local/bin/zkredit-risc0-host
 
 EXPOSE 8000
 
-# Schema migrations run as the Fly release_command (alembic upgrade head), not
-# here — the container just serves the API.
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# On Fly, migrations ran as the release_command (alembic upgrade head).
+# Render's free tier has no Shell/one-off jobs to run that separately, so we
+# run it here on every boot instead — cheap and idempotent for a single-service
+# setup like this.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn api.main:app --host 0.0.0.0 --port 8000"]
