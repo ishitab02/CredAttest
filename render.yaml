@@ -1,0 +1,98 @@
+# Render Blueprint for the ZKredit API (replaces the Fly.io deploy in fly.toml).
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Usage: push this file, then in the Render dashboard choose
+# New -> Blueprint and point it at this repo. Render will provision the
+# services below and prompt you for every `sync: false` value.
+#
+# The frontend stays on Vercel (see frontend/vercel.json) — this only covers
+# the API.
+
+databases:
+  - name: zkredit-db
+    databaseName: zkredit
+    user: zkredit
+    plan: free # expires 30 days after creation (14-day grace period after that) — re-create or upgrade before it's deleted
+    region: singapore
+
+services:
+  - type: web
+    name: zkredit-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free # 512MB RAM is tight for xgboost/onnxruntime + the RISC0 binary; bump to starter if the container OOMs
+    region: singapore
+    healthCheckPath: /health
+    # Dockerfile's CMD already runs `alembic upgrade head` before uvicorn
+    # (Render's free/starter plans have no separate one-off job runner).
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: zkredit-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: zkredit-redis
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+
+      # --- Mainnet config (matches fly.toml [env]; safe to commit) ---
+      - key: STELLAR_NETWORK
+        value: public
+      - key: HORIZON_URL
+        value: https://horizon.stellar.org
+      - key: SOROBAN_RPC_URL
+        value: https://mainnet.sorobanrpc.com
+      - key: SOROBAN_NETWORK_PASSPHRASE
+        value: Public Global Stellar Network ; September 2015
+      - key: MODEL_DIR
+        value: model_store
+
+      # --- Required secrets/config: paste real values in the Render dashboard ---
+      - key: CORS_ALLOWED_ORIGINS # your Vercel frontend URL(s), comma-separated
+        sync: false
+      - key: CORS_ALLOW_ORIGIN_REGEX # optional: matches Vercel preview URLs
+        sync: false
+      - key: ADMIN_ADDRESS
+        sync: false
+      - key: ADMIN_SEED
+        sync: false
+      - key: ATTESTOR_ADDRESS
+        sync: false
+      - key: ATTESTOR_SEED
+        sync: false
+      - key: CONTRACT_ID_RISK_ATTESTATION
+        sync: false
+      - key: CONTRACT_ID_ATTESTOR_REGISTRY
+        sync: false
+      - key: CONTRACT_ID_MOCK_LENDING_POOL
+        sync: false
+      - key: CONTRACT_ID_WALLET_IDENTITY
+        sync: false
+
+      # --- Optional: only needed if these features are enabled (leave blank otherwise) ---
+      - key: DIDIT_API_KEY
+        sync: false
+      - key: DIDIT_WEBHOOK_SECRET
+        sync: false
+      - key: DIDIT_WORKFLOW_ID
+        sync: false
+      - key: DIDIT_CALLBACK_URL # update to the Render URL, e.g. https://zkredit-api.onrender.com/api/v1/kyc/webhook
+        sync: false
+      - key: KYC_NULLIFIER_PEPPER
+        sync: false
+      - key: RUNPOD_API_KEY
+        sync: false
+      - key: RUNPOD_ENDPOINT_ID
+        sync: false
+      - key: INTERNAL_SWEEP_TOKEN # shared secret for the scheduled refresh-sweep GitHub Action
+        sync: false
+
+  - type: keyvalue
+    name: zkredit-redis
+    plan: free # in-memory only, data lost on restart — fine here, it's just rate-limit counters
+    region: singapore
+    ipAllowList: [] # empty = only accessible from other services in this Render account
