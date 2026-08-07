@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.ext.asyncio import (
@@ -48,6 +49,10 @@ def create_engine(database_url: str | None = None) -> AsyncEngine:
     """Create an async engine. Defaults to ``settings.database_url``.
 
     Enables TLS for any non-local Postgres host (managed providers require it).
+    Verification is off (``sslmode=require``, not ``verify-full``): Render's
+    Postgres — and other managed providers — terminate TLS with a self-signed
+    certificate, which fails asyncpg's default full-chain verification
+    (``ssl=True``) even though the connection is still encrypted.
     """
     raw = database_url or get_settings().database_url
     url = normalize_async_url(raw)
@@ -55,7 +60,10 @@ def create_engine(database_url: str | None = None) -> AsyncEngine:
     if url.startswith("postgresql+asyncpg://"):
         host = urlsplit(url).hostname or ""
         if host not in _LOCAL_HOSTS:
-            connect_args["ssl"] = True
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            connect_args["ssl"] = ctx
     return create_async_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
 
