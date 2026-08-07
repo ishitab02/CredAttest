@@ -48,6 +48,7 @@ from ml.models.risc0_export import build_selected_vector_from_raw
 from ml.risc0.prover import Risc0ProverUnavailableError, prove_wallet
 from ml.risc0.runpod_prover import runpod_configured
 from ml.types import AttestationResult, RiskBucket
+from stellar_sdk.exceptions import PrepareTransactionException
 
 logger = logging.getLogger(__name__)
 
@@ -259,11 +260,20 @@ async def _run_prepare_job(
             await enqueue_group_rescore(session_factory, commitment)
     except Exception as err:  # any failure is surfaced through the poll, not a 500.
         logger.warning("proving job %s failed", job_id, exc_info=True)
+        # PrepareTransactionException's str() is a generic wrapper ("Simulation
+        # transaction failed, the response contains error information."); the
+        # actual Soroban diagnostic — why the contract call would revert — is on
+        # simulate_transaction_response.error instead.
+        detail = str(err)
+        if isinstance(err, PrepareTransactionException):
+            sim_error = err.simulate_transaction_response.error
+            if sim_error:
+                detail = f"{detail} {sim_error}"
         await proving_jobs.finish_job(
             session_factory,
             job_id,
             status=proving_jobs.FAILED,
-            error_detail=str(err)[:512] or err.__class__.__name__,
+            error_detail=detail[:512] or err.__class__.__name__,
         )
 
 
