@@ -150,10 +150,14 @@ def prove_wallet(
     from ml.risc0.runpod_prover import runpod_configured, runpod_prove
 
     if runpod_configured():
-        # RunPod already owns the full proof lifecycle. Do not impose a local
-        # wall-clock deadline here; the browser polls the job until it reaches a
-        # terminal state and the worker/runtime handles queueing and execution.
-        return runpod_prove(json.loads(vector_json), commitment, timeout_s=None)
+        # A stuck RunPod queue (e.g. workers registered but never dispatched a
+        # job) previously hung this poll forever — timeout_s=None has no
+        # deadline, so a wedged endpoint left every attest job stuck in
+        # "proving" indefinitely instead of failing. RUNPOD_TIMEOUT_S bounds it.
+        from ml.config import get_settings
+
+        timeout_s = get_settings().runpod_timeout_s
+        return runpod_prove(json.loads(vector_json), commitment, timeout_s=timeout_s)
 
     with tempfile.TemporaryDirectory(prefix="zkredit-risc0-") as tmp:
         tmp_path = Path(tmp)
